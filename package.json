@@ -19,7 +19,7 @@
     "@tailwindcss/browser": "4.3.1"
   },
   "devDependencies": {
-    "puppeteer-core": "24.15.0",
+    "puppeteer-core": "25.2.0",
     "yazl": "3.3.1"
   }
 }
