@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Tailwind Inspector Lab</title>
+    <link rel="stylesheet" href="panel.css">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="app-header">
+        <div>
+          <div class="app-title">Tailwind Lab</div>
+          <div class="app-subtitle">Element class editor</div>
+        </div>
+        <button id="refresh" class="icon-button" type="button" title="Refresh selected element" aria-label="Refresh selected element">↻</button>
+      </header>
+
+      <section class="target" aria-label="Selected element">
+        <div class="target-icon" aria-hidden="true">&lt;/&gt;</div>
+        <div class="target-copy">
+          <div id="targetName" class="target-name">No element selected</div>
+          <div id="targetMeta" class="target-meta">Select an element in the Elements panel.</div>
+        </div>
+      </section>
+
+      <header class="toolbar">
+        <div class="class-entry">
+          <input id="classInput" type="text" autocomplete="off" spellcheck="false" maxlength="256" placeholder="Add class, e.g. px-4" aria-autocomplete="list" aria-controls="classSuggestions" aria-expanded="false">
+          <div id="classSuggestions" class="suggestions" role="listbox" hidden></div>
+        </div>
+        <button id="addClass" type="button" title="Add class" aria-label="Add class">+</button>
+      </header>
+
+      <section class="class-section" aria-label="Current classes">
+        <div class="section-heading">
+          <h2>Current Classes</h2>
+          <button id="copyClasses" class="small-action" type="button" title="Copy classes">Copy</button>
+        </div>
+        <div id="classList" class="class-list empty">No classes yet.</div>
+      </section>
+
+      <section class="utility-section" aria-label="Tailwind utilities">
+        <div class="section-heading">
+          <h2>Utilities</h2>
+          <div class="utility-controls">
+            <div class="view-switch" role="tablist" aria-label="Utility view">
+              <button id="essentialsView" class="active" type="button" role="tab" aria-selected="true">Essentials</button>
+              <button id="allView" type="button" role="tab" aria-selected="false">All</button>
+            </div>
+            <input id="filterInput" type="search" autocomplete="off" spellcheck="false" placeholder="Search all">
+          </div>
+        </div>
+        <div id="utilityGroups" class="utility-groups"></div>
+      </section>
+    </main>
+
+    <iframe id="tailwindCompiler" class="compiler-frame" src="compiler.html" title="Local Tailwind compiler" aria-hidden="true" tabindex="-1"></iframe>
+    <script src="panel.js"></script>
+  </body>
+</html>

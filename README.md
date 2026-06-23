@@ -1,0 +1,42 @@
+# Tailwind Inspector Lab
+
+A dependency-free Chrome DevTools sidebar for inspecting and editing classes on the currently selected element.
+
+Licensed under the MIT License. The bundled Tailwind compiler retains its own MIT notice in `vendor/TAILWIND-LICENSE.txt`.
+
+## Local development
+
+1. Open `chrome://extensions`.
+2. Enable **Developer mode**.
+3. Choose **Load unpacked** and select this directory.
+4. Open DevTools on a page, select an element, and open **Tailwind Lab** in the Elements sidebar.
+
+The extension changes the selected element's `class` attribute in the inspected page. It compiles Tailwind locally inside an extension-owned iframe, then adds one scoped style element so utilities can be previewed when the page does not already provide matching CSS. No compiler code is loaded from the network.
+
+The bundled compiler is `@tailwindcss/browser` 4.3.1. To refresh the vendored files after installing dependencies:
+
+```powershell
+npm run vendor
+```
+
+## Release checks
+
+Requires Node.js 18 or newer.
+
+```powershell
+npm run check
+npm run package
+```
+
+The release archive is written to `release/`. Test that exact archive by unpacking it and loading the unpacked directory in Chrome before submission.
+
+## Release checklist
+
+- Run `npm run check`.
+- Test class add, remove, conflict replacement, filtering, copy, light mode, dark mode, and keyboard navigation.
+- Test on pages with and without Tailwind CSS, strict CSP, nested frames, and long class lists.
+- Confirm the version matches in `manifest.json` and `package.json`.
+- Review `PRIVACY.md` and Chrome Web Store privacy disclosures.
+- Retain `vendor/TAILWIND-LICENSE.txt` in every distributed archive.
+- Capture current store screenshots and promotional artwork.
+- Package and smoke-test the exact release archive.

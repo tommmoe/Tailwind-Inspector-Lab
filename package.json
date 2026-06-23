@@ -1,0 +1,19 @@
+{
+  "name": "tailwind-inspector-lab",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A Chrome DevTools sidebar for inspecting and editing Tailwind classes.",
+  "scripts": {
+    "check": "node scripts/check.mjs && node scripts/test-core.mjs",
+    "test": "node scripts/test-core.mjs",
+    "icons": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/generate-icons.ps1",
+    "vendor": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync-vendor.ps1",
+    "package": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-extension.ps1"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@tailwindcss/browser": "4.3.1"
+  }
+}
