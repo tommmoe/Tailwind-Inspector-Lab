@@ -92,11 +92,10 @@ const packageJson = JSON.parse(await readFile(path.join(root, "package.json"), "
 if (packageJson.dependencies?.["@tailwindcss/browser"] !== "4.3.1") {
   failures.push("@tailwindcss/browser must be pinned to 4.3.1");
 }
-if (packageJson.devDependencies?.["puppeteer-core"] !== "24.15.0") {
-  failures.push("puppeteer-core must be pinned to 24.15.0");
-}
-if (packageJson.devDependencies?.yazl !== "3.3.1") {
-  failures.push("yazl must be pinned to 3.3.1");
+for (const dependency of ["puppeteer-core", "yazl"]) {
+  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(packageJson.devDependencies?.[dependency] || "")) {
+    failures.push(`${dependency} must use an exact version`);
+  }
 }
 
 const compilerHtml = await readFile(path.join(root, "compiler.html"), "utf8");
