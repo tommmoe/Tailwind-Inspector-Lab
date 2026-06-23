@@ -1,5 +1,7 @@
 # Tailwind Inspector Lab
 
+[![CI](https://github.com/tommmoe/Tailwind-Inspector-Lab/actions/workflows/ci.yml/badge.svg)](https://github.com/tommmoe/Tailwind-Inspector-Lab/actions/workflows/ci.yml)
+
 A dependency-free Chrome DevTools sidebar for inspecting and editing classes on the currently selected element.
 
 Licensed under the MIT License. The bundled Tailwind compiler retains its own MIT notice in `vendor/TAILWIND-LICENSE.txt`.
@@ -15,20 +17,26 @@ The extension changes the selected element's `class` attribute in the inspected 
 
 The bundled compiler is `@tailwindcss/browser` 4.3.1. To refresh the vendored files after installing dependencies:
 
-```powershell
+```sh
 npm run vendor
 ```
 
 ## Release checks
 
-Requires Node.js 18 or newer.
+Requires Node.js 22 or newer and Google Chrome.
 
-```powershell
-npm run check
-npm run package
+```sh
+npm ci
+npm run verify
 ```
 
-The release archive is written to `release/`. Test that exact archive by unpacking it and loading the unpacked directory in Chrome before submission.
+The release archive and SHA-256 checksum are written to `release/`. Test that exact archive by unpacking it and loading the unpacked directory in Chrome before submission.
+
+## Automated releases
+
+Push a tag matching the extension version, such as `v0.1.0`, to run the release workflow. It verifies the versions, executes Chrome integration tests, packages the extension, and attaches the ZIP and checksum to a GitHub Release.
+
+Chrome Web Store publishing remains manual until store API credentials are configured.
 
 ## Release checklist
 

@@ -12,6 +12,19 @@ const requiredFiles = [
   "panel.js",
   "compiler.html",
   "compiler.js",
+  "package.json",
+  "package-lock.json",
+  "scripts/check-version.mjs",
+  "scripts/package-extension.mjs",
+  "scripts/sync-vendor.mjs",
+  "scripts/test-browser.mjs",
+  "test/fixtures/compiler-bridge.html",
+  ".github/workflows/ci.yml",
+  ".github/workflows/release.yml",
+  ".github/workflows/codeql.yml",
+  ".github/dependabot.yml",
+  "CONTRIBUTING.md",
+  "SECURITY.md",
   "LICENSE",
   "PRIVACY.md",
   "vendor/tailwind-browser-4.3.1.js",
@@ -78,6 +91,12 @@ if (/cdn\.tailwindcss|srcdoc|tailwind-inspector-lab-sandbox/i.test(panelSource))
 const packageJson = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
 if (packageJson.dependencies?.["@tailwindcss/browser"] !== "4.3.1") {
   failures.push("@tailwindcss/browser must be pinned to 4.3.1");
+}
+if (packageJson.devDependencies?.["puppeteer-core"] !== "24.15.0") {
+  failures.push("puppeteer-core must be pinned to 24.15.0");
+}
+if (packageJson.devDependencies?.yazl !== "3.3.1") {
+  failures.push("yazl must be pinned to 3.3.1");
 }
 
 const compilerHtml = await readFile(path.join(root, "compiler.html"), "utf8");

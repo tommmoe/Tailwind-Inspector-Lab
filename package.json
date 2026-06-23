@@ -4,16 +4,22 @@
   "private": true,
   "description": "A Chrome DevTools sidebar for inspecting and editing Tailwind classes.",
   "scripts": {
-    "check": "node scripts/check.mjs && node scripts/test-core.mjs",
+    "check": "node scripts/check.mjs && node scripts/check-version.mjs && node scripts/test-core.mjs",
     "test": "node scripts/test-core.mjs",
+    "test:browser": "node scripts/test-browser.mjs",
     "icons": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/generate-icons.ps1",
-    "vendor": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync-vendor.ps1",
-    "package": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-extension.ps1"
+    "vendor": "node scripts/sync-vendor.mjs",
+    "package": "node scripts/package-extension.mjs",
+    "verify": "npm run check && npm run test:browser && npm run package"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "dependencies": {
     "@tailwindcss/browser": "4.3.1"
+  },
+  "devDependencies": {
+    "puppeteer-core": "24.15.0",
+    "yazl": "3.3.1"
   }
 }

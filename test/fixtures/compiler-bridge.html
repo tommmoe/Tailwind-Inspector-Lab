@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <link rel="icon" href="data:,">
+    <title>Tailwind compiler bridge test</title>
+  </head>
+  <body>
+    <iframe id="compiler" src="/compiler.html"></iframe>
+    <pre id="result">waiting</pre>
+    <script>
+      const compiler = document.getElementById("compiler");
+      const result = document.getElementById("result");
+
+      window.addEventListener("message", (event) => {
+        if (event.source !== compiler.contentWindow || event.origin !== location.origin) return;
+
+        if (event.data?.source === "tailwind-inspector-lab-compiler-ready") {
+          compiler.contentWindow.postMessage({
+            source: "tailwind-inspector-lab-panel",
+            requestId: 1,
+            classes: ["p-4", "hover:bg-red-500", "md:grid-cols-3", "translate-x-1/2", "w-[321px]"]
+          }, location.origin);
+        }
+
+        if (event.data?.source === "tailwind-inspector-lab-compiler") {
+          result.textContent = event.data.css;
+          document.body.dataset.ready = "true";
+        }
+      });
+    </script>
+  </body>
+</html>
