@@ -24,8 +24,18 @@
         </div>
       </section>
 
+      <section class="breakpoint-section" aria-label="Breakpoint">
+        <div class="section-heading">
+          <h2>Breakpoint</h2>
+          <button id="viewportBadge" class="viewport-badge" type="button" title="Follow the inspected viewport">viewport ?</button>
+        </div>
+        <div id="breakpointBar" class="breakpoint-bar" role="tablist" aria-label="Breakpoint preview"></div>
+        <div id="breakpointSummary" class="breakpoint-summary" role="status"></div>
+      </section>
+
       <header class="toolbar">
-        <div class="class-entry">
+        <div id="classEntry" class="class-entry">
+          <span id="prefixBadge" class="prefix-badge" aria-hidden="true" hidden></span>
           <input id="classInput" type="text" autocomplete="off" spellcheck="false" maxlength="256" placeholder="Add class, e.g. px-4" aria-autocomplete="list" aria-controls="classSuggestions" aria-expanded="false">
           <div id="classSuggestions" class="suggestions" role="listbox" hidden></div>
         </div>

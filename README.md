@@ -6,6 +6,26 @@ A dependency-free Chrome DevTools sidebar for inspecting and editing classes on 
 
 Licensed under the MIT License. The bundled Tailwind compiler retains its own MIT notice in `vendor/TAILWIND-LICENSE.txt`.
 
+## Breakpoints
+
+The **Breakpoint** row shows which Tailwind breakpoint the inspected page is
+rendering at right now. The dot marks the live breakpoint and the pill on the
+right shows the viewport width; resize the page or use Chrome's device toolbar
+to move between breakpoints, and the panel follows.
+
+Selecting another breakpoint previews it without resizing the page. While a
+breakpoint is selected:
+
+- Current Classes marks each class as active, overridden by a later breakpoint,
+  needing a state such as `hover`, or belonging to another width.
+- Utilities highlight what is set at that breakpoint and, more faintly, what it
+  inherits from a smaller one.
+- New classes are added with that breakpoint's prefix, shown in the input.
+
+Click the viewport pill to follow the live viewport again. Breakpoints come from
+the page's `--breakpoint-*` theme variables when it uses Tailwind v4, and from
+the v4 defaults otherwise.
+
 ## Local development
 
 1. Open `chrome://extensions`.
@@ -42,6 +62,7 @@ Chrome Web Store publishing remains manual until store API credentials are confi
 
 - Run `npm run check`.
 - Test class add, remove, conflict replacement, filtering, copy, light mode, dark mode, and keyboard navigation.
+- Test breakpoint tracking while resizing, breakpoint preview, prefixed adds, and pages with custom `--breakpoint-*` values.
 - Test on pages with and without Tailwind CSS, strict CSP, nested frames, and long class lists.
 - Confirm the version matches in `manifest.json` and `package.json`.
 - Review `PRIVACY.md` and Chrome Web Store privacy disclosures.
