@@ -700,11 +700,236 @@ function classConflictKey(className) {
   return null;
 }
 
+/* Tailwind v4 default breakpoints. A page can override them with --breakpoint-*
+   theme variables, which the panel reads from the inspected document. */
+const defaultBreakpoints = [
+  { name: "sm", min: 640 },
+  { name: "md", min: 768 },
+  { name: "lg", min: 1024 },
+  { name: "xl", min: 1280 },
+  { name: "2xl", min: 1536 }
+];
+
+/* Splits "md:hover:bg-[color:var(--x)]" into its variants and its utility.
+   Colons inside brackets or parentheses belong to the value, not to a variant. */
+function splitClassVariants(className) {
+  const text = String(className || "");
+  const variants = [];
+  let depth = 0;
+  let start = 0;
+
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (character === "[" || character === "(") depth += 1;
+    else if (character === "]" || character === ")") depth -= 1;
+    else if (character === ":" && depth === 0) {
+      variants.push(text.slice(start, index));
+      start = index + 1;
+    }
+  }
+
+  return { variants, utility: text.slice(start) };
+}
+
+function lengthToPx(value, rootFontSize = 16) {
+  const match = String(value || "").trim().match(/^(-?\d*\.?\d+)(px|rem|em)?$/);
+  if (!match) return null;
+  const number = Number(match[1]);
+  if (!Number.isFinite(number) || number < 0) return null;
+  return match[2] && match[2] !== "px" ? number * rootFontSize : number;
+}
+
+function parseBreakpointList(entries, rootFontSize = 16) {
+  const parsed = [];
+  const seen = new Set();
+
+  for (const [name, value] of entries || []) {
+    if (!/^[a-z0-9-]{1,16}$/i.test(String(name)) || seen.has(name)) continue;
+    const min = lengthToPx(value, rootFontSize);
+    if (min === null || min <= 0) continue;
+    seen.add(name);
+    parsed.push({ name: String(name), min });
+  }
+
+  if (parsed.length === 0) return defaultBreakpoints;
+  return parsed.sort((left, right) => left.min - right.min);
+}
+
+/* Width variants only: named ("md"), max variants ("max-md"), and arbitrary
+   ranges ("min-[900px]"). Anything else is a state variant such as hover. */
+function variantWidthRange(variant, breakpoints = defaultBreakpoints) {
+  const named = breakpoints.find((item) => item.name === variant);
+  if (named) return { min: named.min, max: Infinity };
+
+  if (variant.startsWith("max-")) {
+    const upper = breakpoints.find((item) => item.name === variant.slice(4));
+    if (upper) return { min: 0, max: upper.min };
+  }
+
+  const arbitrary = variant.match(/^(min|max)-\[(.+)]$/);
+  if (arbitrary) {
+    const edge = lengthToPx(arbitrary[2]);
+    if (edge === null) return null;
+    return arbitrary[1] === "min" ? { min: edge, max: Infinity } : { min: 0, max: edge };
+  }
+
+  return null;
+}
+
+function classWidthProfile(className, breakpoints = defaultBreakpoints) {
+  const { variants, utility } = splitClassVariants(className);
+  const widthVariants = [];
+  const stateVariants = [];
+  let min = 0;
+  let max = Infinity;
+
+  for (const variant of variants) {
+    const range = variantWidthRange(variant, breakpoints);
+    if (!range) {
+      stateVariants.push(variant);
+      continue;
+    }
+    widthVariants.push(variant);
+    min = Math.max(min, range.min);
+    max = Math.min(max, range.max);
+  }
+
+  return { className, utility, variants, widthVariants, stateVariants, min, max };
+}
+
+function classAppliesAtWidth(className, width, breakpoints = defaultBreakpoints) {
+  const profile = classWidthProfile(className, breakpoints);
+  return width >= profile.min && width < profile.max;
+}
+
+/* Tailwind emits base rules first, then min-width media queries ascending, then
+   max-width media queries descending. Later rules win, so a higher rank wins. */
+function cascadeRank(profile) {
+  if (profile.min > 0) return 10000000 + profile.min;
+  if (profile.max < Infinity) return 20000000 - profile.max;
+  return 0;
+}
+
+function overrideKey(utility) {
+  const key = classConflictKey(utility);
+  if (key !== null) return key;
+  const group = utilityConflicts.get(utility);
+  if (group) return `group:${[...group][0]}`;
+  return `exact:${utility}`;
+}
+
+function breakpointAtWidth(width, breakpoints = defaultBreakpoints) {
+  let current = "base";
+  for (const item of breakpoints) {
+    if (width >= item.min) current = item.name;
+  }
+  return current;
+}
+
+function previewWidthForBreakpoint(name, breakpoints = defaultBreakpoints) {
+  if (name === "base") return Math.max(0, (breakpoints[0]?.min || 640) - 1);
+  const match = breakpoints.find((item) => item.name === name);
+  return match ? match.min : 0;
+}
+
+function widthRangeLabel(profile) {
+  const from = Math.round(profile.min);
+  const to = Math.round(profile.max);
+  if (profile.min > 0 && profile.max < Infinity) return `${from}px to ${to - 1}px`;
+  if (profile.min > 0) return `${from}px and up`;
+  if (profile.max < Infinity) return `below ${to}px`;
+  return "every width";
+}
+
+/* Reports, for one viewport width, which classes apply, which are shadowed by a
+   later breakpoint, and which only exist at other widths. */
+function analyzeClasses(classes, width, breakpoints = defaultBreakpoints) {
+  const entries = classes.map((className, index) => {
+    const profile = classWidthProfile(className, breakpoints);
+    return {
+      ...profile,
+      index,
+      rank: cascadeRank(profile),
+      key: overrideKey(profile.utility),
+      applies: width >= profile.min && width < profile.max
+    };
+  });
+
+  const winners = new Map();
+  for (const entry of entries) {
+    if (!entry.applies || entry.stateVariants.length > 0) continue;
+    const current = winners.get(entry.key);
+    if (!current || entry.rank > current.rank || (entry.rank === current.rank && entry.index > current.index)) {
+      winners.set(entry.key, entry);
+    }
+  }
+
+  return entries.map((entry) => {
+    let status = "active";
+    let overriddenBy = "";
+
+    if (!entry.applies) {
+      status = "inactive";
+    } else if (entry.stateVariants.length > 0) {
+      status = "conditional";
+    } else {
+      const winner = winners.get(entry.key);
+      if (winner && winner !== entry) {
+        status = "overridden";
+        overriddenBy = winner.className;
+      }
+    }
+
+    return {
+      className: entry.className,
+      utility: entry.utility,
+      variants: entry.variants,
+      widthVariants: entry.widthVariants,
+      stateVariants: entry.stateVariants,
+      min: entry.min,
+      max: entry.max,
+      status,
+      overriddenBy,
+      range: widthRangeLabel(entry)
+    };
+  });
+}
+
+/* Fallback styling for responsive classes when the bundled compiler is not
+   ready. Media conditions are built from numbers, never from page text. */
+function runtimeMediaRulesForClasses(classes, breakpoints = defaultBreakpoints) {
+  const rules = [];
+
+  for (const className of classes) {
+    const profile = classWidthProfile(className, breakpoints);
+    if (profile.widthVariants.length === 0 || profile.stateVariants.length > 0) continue;
+
+    const body = buildRuleForClass(profile.utility);
+    if (!body) continue;
+
+    const conditions = [];
+    if (profile.min > 0) conditions.push(`(min-width: ${Math.round(profile.min)}px)`);
+    if (profile.max < Infinity) conditions.push(`(max-width: ${Math.round(profile.max) - 0.02}px)`);
+    if (conditions.length === 0) continue;
+
+    rules.push({ media: conditions.join(" and "), name: className, body });
+  }
+
+  return rules;
+}
+
+/* Two classes only fight when they carry the same variants, so md:px-4 can sit
+   next to px-2 while still replacing md:px-6. */
 function classesConflict(existingClass, nextClass) {
-  const fixed = utilityConflicts.get(nextClass);
-  if (fixed?.has(existingClass)) return true;
-  const nextKey = classConflictKey(nextClass);
-  return nextKey !== null && classConflictKey(existingClass) === nextKey;
+  const existing = splitClassVariants(existingClass);
+  const next = splitClassVariants(nextClass);
+  if (existing.variants.join(":") !== next.variants.join(":")) return false;
+
+  const fixed = utilityConflicts.get(next.utility);
+  if (fixed?.has(existing.utility)) return true;
+
+  const nextKey = classConflictKey(next.utility);
+  return nextKey !== null && classConflictKey(existing.utility) === nextKey;
 }
 
 const state = {
@@ -712,13 +937,22 @@ const state = {
   classes: [],
   utilityView: "essentials",
   compilerReady: false,
-  compileRequestId: 0
+  compileRequestId: 0,
+  breakpoints: defaultBreakpoints,
+  viewportWidth: null,
+  followViewport: true,
+  selectedBreakpoint: "base"
 };
 
 const els = {
   classInput: document.getElementById("classInput"),
   classSuggestions: document.getElementById("classSuggestions"),
   addClass: document.getElementById("addClass"),
+  prefixBadge: document.getElementById("prefixBadge"),
+  classEntry: document.getElementById("classEntry"),
+  breakpointBar: document.getElementById("breakpointBar"),
+  breakpointSummary: document.getElementById("breakpointSummary"),
+  viewportBadge: document.getElementById("viewportBadge"),
   targetName: document.getElementById("targetName"),
   targetMeta: document.getElementById("targetMeta"),
   refresh: document.getElementById("refresh"),
@@ -748,6 +982,34 @@ const essentialUtilities = {
 
 let activeSuggestionIndex = 0;
 let currentSuggestions = [];
+let viewportTimer = 0;
+
+/* The panel either follows the inspected viewport or previews one breakpoint. */
+function activeBreakpointName() {
+  if (state.followViewport && state.viewportWidth !== null) {
+    return breakpointAtWidth(state.viewportWidth, state.breakpoints);
+  }
+  return state.selectedBreakpoint;
+}
+
+function activeWidth() {
+  if (state.followViewport && state.viewportWidth !== null) return state.viewportWidth;
+  return previewWidthForBreakpoint(activeBreakpointName(), state.breakpoints);
+}
+
+function scopePrefix() {
+  const name = activeBreakpointName();
+  return name === "base" ? "" : `${name}:`;
+}
+
+/* New classes land in the breakpoint being viewed unless they already name one. */
+function scopedToken(token) {
+  const prefix = scopePrefix();
+  if (!prefix) return token;
+  const { variants } = splitClassVariants(token);
+  if (variants.some((variant) => variantWidthRange(variant, state.breakpoints))) return token;
+  return `${prefix}${token}`;
+}
 
 function normalizeClassList(value) {
   return [...new Set(String(value || "").split(/\s+/).map((item) => item.trim()).filter(Boolean))];
@@ -808,15 +1070,20 @@ function hideSuggestions() {
 }
 
 function renderSuggestions() {
-  const token = currentInputToken().toLowerCase();
+  /* Variants the user typed stay put; the catalog is searched by utility. */
+  const typed = splitClassVariants(currentInputToken());
+  const variantPrefix = typed.variants.length > 0 ? `${typed.variants.join(":")}:` : "";
+  const token = typed.utility.toLowerCase();
 
   if (!token) {
     hideSuggestions();
     return;
   }
 
+  const taken = (name) => state.classes.includes(scopedToken(`${variantPrefix}${name}`));
+
   currentSuggestions = utilityCatalog
-    .filter((item) => item.name.toLowerCase().includes(token) && !state.classes.includes(item.name))
+    .filter((item) => item.name.toLowerCase().includes(token) && !taken(item.name))
     .sort((a, b) => {
       const aStarts = a.name.toLowerCase().startsWith(token);
       const bStarts = b.name.toLowerCase().startsWith(token);
@@ -826,12 +1093,14 @@ function renderSuggestions() {
     .slice(0, 8);
 
   for (const suggestion of templateSuggestions(token)) {
-    if (!state.classes.includes(suggestion.name) && !currentSuggestions.some((item) => item.name === suggestion.name)) {
+    if (!taken(suggestion.name) && !currentSuggestions.some((item) => item.name === suggestion.name)) {
       currentSuggestions.push(suggestion);
     }
   }
 
-  currentSuggestions = currentSuggestions.slice(0, 10);
+  currentSuggestions = currentSuggestions
+    .slice(0, 10)
+    .map((item) => ({ ...item, completion: `${variantPrefix}${item.name}` }));
 
   if (currentSuggestions.length === 0) {
     hideSuggestions();
@@ -847,9 +1116,11 @@ function renderSuggestions() {
     option.role = "option";
     option.setAttribute("aria-selected", index === activeSuggestionIndex ? "true" : "false");
 
+    const completion = item.completion;
+
     const name = document.createElement("div");
     name.className = "suggestion-name";
-    name.textContent = item.name;
+    name.textContent = completion;
 
     const group = document.createElement("div");
     group.className = "suggestion-group";
@@ -858,7 +1129,7 @@ function renderSuggestions() {
     option.append(name, group);
     option.addEventListener("mousedown", (event) => {
       event.preventDefault();
-      completeSuggestion(item.name, true);
+      completeSuggestion(completion, true);
     });
 
     els.classSuggestions.append(option);
@@ -910,19 +1181,69 @@ function readSelection() {
   });
 }
 
+/* Reads the inspected viewport and, when the page is on Tailwind v4, its
+   --breakpoint-* theme variables so the bar matches that project. */
+function readViewport() {
+  evaluateOnSelection(`(() => {
+    const styles = getComputedStyle(document.documentElement);
+    const entries = [];
+    const seen = new Set();
+    const add = (name, value) => {
+      const trimmed = String(value || "").trim();
+      if (!trimmed || seen.has(name)) return;
+      seen.add(name);
+      entries.push([name, trimmed]);
+    };
+    for (const property of Array.from(styles)) {
+      if (property.indexOf("--breakpoint-") === 0) add(property.slice(13), styles.getPropertyValue(property));
+    }
+    for (const name of ["sm", "md", "lg", "xl", "2xl"]) {
+      add(name, styles.getPropertyValue("--breakpoint-" + name));
+    }
+    return {
+      width: window.innerWidth,
+      rootFontSize: parseFloat(styles.fontSize) || 16,
+      entries
+    };
+  })()`, (result, exception) => {
+    if (exception || !result) return;
+
+    const breakpoints = parseBreakpointList(result.entries, result.rootFontSize);
+    const changed =
+      result.width !== state.viewportWidth ||
+      JSON.stringify(breakpoints) !== JSON.stringify(state.breakpoints);
+
+    state.viewportWidth = result.width;
+    state.breakpoints = breakpoints;
+    if (changed) render();
+  });
+}
+
+function watchViewport() {
+  clearInterval(viewportTimer);
+  readViewport();
+  viewportTimer = setInterval(() => {
+    if (!document.hidden) readViewport();
+  }, 1000);
+}
+
 function applyClasses(compiledCss = "") {
   const next = JSON.stringify(classString());
   const rules = JSON.stringify(runtimeRulesForClasses(state.classes));
+  const mediaRules = JSON.stringify(runtimeMediaRulesForClasses(state.classes, state.breakpoints));
   const compiled = JSON.stringify(compiledCss);
   evaluateOnSelection(`(() => {
     const el = $0;
     if (!el || el.nodeType !== Node.ELEMENT_NODE) return false;
     const rules = ${rules};
+    const mediaRules = ${mediaRules};
     const scopeAttr = "data-tailwind-inspector-lab-target";
     const scopeValue = "active";
-    const css = Object.entries(rules)
-      .map(([name, body]) => "[" + scopeAttr + "='" + scopeValue + "']." + CSS.escape(name) + "{" + body + "}")
-      .join("\\n");
+    const scoped = (name, body) => "[" + scopeAttr + "='" + scopeValue + "']." + CSS.escape(name) + "{" + body + "}";
+    const css = [
+      Object.entries(rules).map(([name, body]) => scoped(name, body)).join("\\n"),
+      mediaRules.map((rule) => "@media " + rule.media + "{" + scoped(rule.name, rule.body) + "}").join("\\n")
+    ].filter(Boolean).join("\\n");
     let style = document.getElementById("tailwind-inspector-lab-runtime");
     if (!style) {
       style = document.createElement("style");
@@ -985,7 +1306,7 @@ function compileAndApplyClasses() {
 }
 
 function addClassToken(token) {
-  const tokens = normalizeClassList(token);
+  const tokens = normalizeClassList(token).map(scopedToken);
   if (tokens.length === 0) return;
   if (!state.target) {
     setStatus("No element selected", "Select an element in the Elements panel before editing classes.");
@@ -1019,8 +1340,9 @@ function removeClassToken(token) {
 }
 
 function toggleUtility(token) {
-  if (state.classes.includes(token)) {
-    removeClassToken(token);
+  const scoped = scopedToken(token);
+  if (state.classes.includes(scoped)) {
+    removeClassToken(scoped);
     return;
   }
   addClassToken(token);
@@ -1031,6 +1353,7 @@ function setStatus(title, detail) {
   state.classes = [];
   els.targetName.textContent = title;
   els.targetMeta.textContent = detail || "Select an element in the Elements panel.";
+  renderBreakpoints();
   renderClasses();
   renderUtilities();
   updateControlState();
@@ -1048,7 +1371,22 @@ function renderTarget() {
   els.targetMeta.textContent = `${state.target.display || "element"} · ${state.classes.length} class${state.classes.length === 1 ? "" : "es"}`;
 }
 
-function renderClasses() {
+function currentAnalysis() {
+  return analyzeClasses(state.classes, activeWidth(), state.breakpoints);
+}
+
+function breakpointLabel(name) {
+  return name === "base" ? "base" : name;
+}
+
+function chipTitle(entry, label) {
+  if (entry.status === "inactive") return `${entry.className} applies ${entry.range}, so not at ${label}.`;
+  if (entry.status === "overridden") return `${entry.className} is overridden by ${entry.overriddenBy} at ${label}.`;
+  if (entry.status === "conditional") return `${entry.className} needs ${entry.stateVariants.join(", ")} at ${label}.`;
+  return `${entry.className} applies at ${label}.`;
+}
+
+function renderClasses(analysis = currentAnalysis()) {
   els.classList.innerHTML = "";
   els.classList.classList.toggle("empty", state.classes.length === 0);
 
@@ -1057,12 +1395,23 @@ function renderClasses() {
     return;
   }
 
-  for (const token of state.classes) {
+  const label = breakpointLabel(activeBreakpointName());
+
+  for (const entry of analysis) {
+    const token = entry.className;
     const chip = document.createElement("div");
     chip.className = "chip";
+    chip.dataset.status = entry.status;
+    chip.title = chipTitle(entry, label);
 
-    const label = document.createElement("span");
-    label.textContent = token;
+    const text = document.createElement("span");
+    if (entry.variants.length > 0) {
+      const variant = document.createElement("span");
+      variant.className = "chip-variant";
+      variant.textContent = `${entry.variants.join(":")}:`;
+      text.append(variant);
+    }
+    text.append(entry.utility);
 
     const remove = document.createElement("button");
     remove.type = "button";
@@ -1070,13 +1419,84 @@ function renderClasses() {
     remove.textContent = "x";
     remove.addEventListener("click", () => removeClassToken(token));
 
-    chip.append(label, remove);
+    chip.append(text, remove);
     els.classList.append(chip);
   }
 }
 
-function renderUtilities() {
+function renderBreakpoints(analysis = currentAnalysis()) {
+  const active = activeBreakpointName();
+  const live = state.viewportWidth === null ? null : breakpointAtWidth(state.viewportWidth, state.breakpoints);
+  const smallest = state.breakpoints[0]?.min || 640;
+
+  els.breakpointBar.innerHTML = "";
+
+  for (const item of [{ name: "base", min: 0 }, ...state.breakpoints]) {
+    const isLive = item.name === live;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("role", "tab");
+    button.setAttribute("aria-selected", item.name === active ? "true" : "false");
+    button.className = `breakpoint${item.name === active ? " active" : ""}${isLive ? " live" : ""}`;
+    button.textContent = item.name;
+    button.title = item.name === "base"
+      ? `Base styles, below ${smallest}px${isLive ? " — current viewport" : ""}`
+      : `${item.name}: ${item.min}px and up${isLive ? " — current viewport" : ""}`;
+    button.addEventListener("click", () => selectBreakpoint(item.name));
+    els.breakpointBar.append(button);
+  }
+
+  els.viewportBadge.textContent = state.viewportWidth === null ? "viewport ?" : `${state.viewportWidth}px · ${live}`;
+  els.viewportBadge.classList.toggle("following", state.followViewport);
+  els.viewportBadge.title = state.followViewport
+    ? "Following the inspected viewport. Resize the page or use device mode to move between breakpoints."
+    : "Previewing another breakpoint. Click to follow the inspected viewport again.";
+
+  const counts = { active: 0, conditional: 0, overridden: 0, inactive: 0 };
+  for (const entry of analysis) counts[entry.status] += 1;
+
+  const parts = [`${counts.active} active`];
+  if (counts.conditional > 0) parts.push(`${counts.conditional} state-only`);
+  if (counts.overridden > 0) parts.push(`${counts.overridden} overridden`);
+  if (counts.inactive > 0) parts.push(`${counts.inactive} at other widths`);
+
+  const lead = state.followViewport
+    ? `Live at ${breakpointLabel(active)}`
+    : `Previewing ${breakpointLabel(active)} at ${activeWidth()}px`;
+  els.breakpointSummary.textContent = state.classes.length > 0 ? `${lead} — ${parts.join(", ")}` : lead;
+}
+
+function selectBreakpoint(name) {
+  const live = state.viewportWidth === null ? null : breakpointAtWidth(state.viewportWidth, state.breakpoints);
+  state.selectedBreakpoint = name;
+  state.followViewport = name === live;
+  render();
+}
+
+function followViewport() {
+  state.followViewport = true;
+  render();
+}
+
+/* Utilities that already apply at this width through a smaller breakpoint, so
+   the grid can show inherited state instead of looking empty. */
+function inheritedUtilities(analysis) {
+  const prefix = scopePrefix();
+  const inherited = new Map();
+
+  for (const entry of analysis) {
+    if (entry.status !== "active") continue;
+    if (entry.className === `${prefix}${entry.utility}`) continue;
+    inherited.set(entry.utility, entry.className);
+  }
+
+  return inherited;
+}
+
+function renderUtilities(analysis = currentAnalysis()) {
   const filter = els.filterInput.value.trim().toLowerCase();
+  const inherited = inheritedUtilities(analysis);
+  const byClass = new Map(analysis.map((entry) => [entry.className, entry]));
   els.utilityGroups.innerHTML = "";
 
   for (const group of utilityGroups) {
@@ -1084,7 +1504,7 @@ function renderUtilities() {
 
     if (!filter && state.utilityView === "essentials") {
       const essentials = essentialUtilities[group.title] || [];
-      const activeInGroup = group.utilities.filter((item) => state.classes.includes(item));
+      const activeInGroup = group.utilities.filter((item) => state.classes.includes(scopedToken(item)));
       source = [...new Set([...activeInGroup, ...essentials])];
     }
 
@@ -1103,11 +1523,21 @@ function renderUtilities() {
     grid.className = "utility-grid";
 
     for (const utility of utilities) {
+      const scoped = scopedToken(utility);
+      const isActive = state.classes.includes(scoped);
+      const source = isActive ? "" : inherited.get(utility) || "";
+      const shadowedBy = isActive ? byClass.get(scoped)?.overriddenBy || "" : "";
       const button = document.createElement("button");
       button.type = "button";
-      button.className = `utility${state.classes.includes(utility) ? " active" : ""}`;
+      button.className = `utility${isActive ? " active" : ""}${source ? " inherited" : ""}${shadowedBy ? " shadowed" : ""}`;
       button.textContent = utility;
-      button.title = state.classes.includes(utility) ? `Remove ${utility}` : `Add ${utility}`;
+      button.title = shadowedBy
+        ? `${scoped} is overridden by ${shadowedBy} here. Click to remove it.`
+        : isActive
+          ? `Remove ${scoped}`
+          : source
+            ? `Already applied here by ${source}. Add ${scoped} to override it.`
+            : `Add ${scoped}`;
       button.addEventListener("click", () => toggleUtility(utility));
       grid.append(button);
     }
@@ -1125,9 +1555,11 @@ function renderUtilities() {
 }
 
 function render() {
+  const analysis = currentAnalysis();
   renderTarget();
-  renderClasses();
-  renderUtilities();
+  renderBreakpoints(analysis);
+  renderClasses(analysis);
+  renderUtilities(analysis);
   updateControlState();
 }
 
@@ -1136,6 +1568,12 @@ function updateControlState() {
   els.classInput.disabled = disabled;
   els.addClass.disabled = disabled;
   els.copyClasses.disabled = disabled;
+
+  const prefix = scopePrefix();
+  els.prefixBadge.hidden = prefix === "";
+  els.prefixBadge.textContent = prefix;
+  els.classInput.placeholder = prefix ? `Add class, e.g. ${prefix}px-4` : "Add class, e.g. px-4";
+  els.classInput.style.paddingLeft = prefix ? `${els.prefixBadge.offsetWidth + 14}px` : "";
 }
 
 function setUtilityView(view) {
@@ -1157,7 +1595,7 @@ els.addClass.addEventListener("click", () => {
 els.classInput.addEventListener("keydown", (event) => {
   if ((event.key === "Tab" || event.key === "Enter") && currentSuggestions.length > 0) {
     event.preventDefault();
-    completeSuggestion(currentSuggestions[activeSuggestionIndex].name, event.key === "Enter");
+    completeSuggestion(currentSuggestions[activeSuggestionIndex].completion, event.key === "Enter");
     return;
   }
 
@@ -1195,7 +1633,12 @@ els.classInput.addEventListener("blur", () => {
   setTimeout(hideSuggestions, 80);
 });
 
-els.refresh.addEventListener("click", readSelection);
+els.refresh.addEventListener("click", () => {
+  readViewport();
+  readSelection();
+});
+
+els.viewportBadge.addEventListener("click", followViewport);
 els.essentialsView.addEventListener("click", () => setUtilityView("essentials"));
 els.allView.addEventListener("click", () => setUtilityView("all"));
 els.filterInput.addEventListener("input", () => {
@@ -1228,4 +1671,6 @@ window.addEventListener("message", (event) => {
 });
 
 chrome.devtools.panels.elements.onSelectionChanged.addListener(readSelection);
+chrome.devtools.network.onNavigated.addListener(watchViewport);
+watchViewport();
 readSelection();
